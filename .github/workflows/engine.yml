@@ -1,0 +1,54 @@
+name: Engine
+
+on:
+  push:
+    paths:
+      - "engine/**"
+      - ".github/workflows/engine.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  engine:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq debootstrap debian-archive-keyring ninja-build cmake gcc-mingw-w64-x86-64 gcc-mingw-w64-i686
+      - name: Build engine
+        run: sudo bash engine/build-engine.sh
+      - name: Run Windows programs
+        run: sudo bash engine/test/run-tests.sh
+      - name: Package
+        run: sudo -E bash engine/package-engine.sh
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-results
+          path: |
+            engine/out/results
+            engine/out/engine-manifest.json
+          if-no-files-found: ignore
+      - name: Publish engine release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source engine/versions.env
+          tag="engine-v$ENGINE_VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag already exists; raise ENGINE_VERSION to publish a new engine"
+            exit 0
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "NOVA engine v$ENGINE_VERSION" \
+            --notes "Wine $WINE_VERSION, Box64 $BOX64_VERSION, PRoot $PROOT_VERSION, Debian $DEBIAN_SUITE. Licences and sources are inside the archive." \
+            "engine/out/nova-engine-arm64-v$ENGINE_VERSION.tar.xz" engine/out/engine-manifest.json

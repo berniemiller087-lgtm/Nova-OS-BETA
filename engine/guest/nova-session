@@ -1,0 +1,60 @@
+#!/bin/bash
+# Runs one Windows program on its own X display. The host reads the
+# "NOVA:PHASE", "NOVA:ERROR" and "NOVA:EXIT" lines from stdout.
+#
+# Environment: NOVA_DISPLAY, NOVA_SIZE (WxH), NOVA_SOCKET, NOVA_MODE (exe|msi|tool),
+#              NOVA_TARGET (Windows path), WINEPREFIX. Arguments go to the program.
+set -u
+
+phase() { echo "NOVA:PHASE $1"; }
+fail() { echo "NOVA:ERROR $1"; exit "${2:-1}"; }
+
+: "${NOVA_DISPLAY:?}" "${NOVA_SIZE:?}" "${NOVA_SOCKET:?}" "${NOVA_MODE:?}" "${NOVA_TARGET:?}" "${WINEPREFIX:?}"
+
+export HOME=/root USER=root LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=dumb
+export PATH=/opt/wine/bin:/usr/local/bin:/usr/bin:/bin
+export DISPLAY=":$NOVA_DISPLAY"
+export BOX64_NOBANNER=1 BOX64_LOG="${BOX64_LOG:-0}" BOX64_PATH=/opt/wine/bin
+export WINEDLLOVERRIDES="winemenubuilder.exe=d;${WINEDLLOVERRIDES:-}"
+export WINEDEBUG="${WINEDEBUG:-fixme-all,err+module}"
+export LIBGL_ALWAYS_SOFTWARE=1
+
+run_wine() { box64 /opt/wine/bin/wine "$@"; }
+
+xpid=""
+cleanup() {
+  trap - EXIT INT TERM
+  timeout 5 box64 /opt/wine/bin/wineserver -k >/dev/null 2>&1
+  [ -n "$xpid" ] && kill "$xpid" 2>/dev/null
+  rm -f "$NOVA_SOCKET" "/tmp/.X$NOVA_DISPLAY-lock" "/tmp/.X11-unix/X$NOVA_DISPLAY"
+}
+trap cleanup EXIT
+trap 'exit 143' INT TERM
+
+mkdir -p /tmp/.X11-unix "$(dirname "$NOVA_SOCKET")"
+rm -f "$NOVA_SOCKET" "/tmp/.X$NOVA_DISPLAY-lock" "/tmp/.X11-unix/X$NOVA_DISPLAY"
+
+phase display-starting
+Xtigervnc "$DISPLAY" -geometry "$NOVA_SIZE" -depth 24 \
+  -rfbport -1 -rfbunixpath "$NOVA_SOCKET" -rfbunixmode 0600 \
+  -SecurityTypes None -AlwaysShared -nolisten tcp -nolisten local \
+  -extension MIT-SHM -ac 2>&1 | sed -u 's/^/[display] /' &
+
+for _ in $(seq 1 150); do
+  [ -S "/tmp/.X11-unix/X$NOVA_DISPLAY" ] && [ -S "$NOVA_SOCKET" ] && break
+  sleep 0.1
+done
+[ -S "$NOVA_SOCKET" ] || fail display-timeout 70
+xpid=$(tr -d ' ' < "/tmp/.X$NOVA_DISPLAY-lock" 2>/dev/null)
+phase display-ready
+
+phase program-starting
+case "$NOVA_MODE" in
+  exe)  run_wine explorer "/desktop=NOVA$NOVA_DISPLAY,$NOVA_SIZE" "$NOVA_TARGET" "$@" ;;
+  msi)  run_wine explorer "/desktop=NOVA$NOVA_DISPLAY,$NOVA_SIZE" msiexec /i "$NOVA_TARGET" "$@" ;;
+  tool) run_wine explorer "/desktop=NOVA$NOVA_DISPLAY,$NOVA_SIZE" "$NOVA_TARGET" "$@" ;;
+  *)    fail unknown-mode 64 ;;
+esac
+code=$?
+echo "NOVA:EXIT $code"
+exit "$code"
