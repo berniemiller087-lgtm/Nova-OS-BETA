@@ -47,6 +47,10 @@ cmake -S "$cache/box64" -B "$cache/box64-build" -G Ninja \
 cmake --build "$cache/box64-build" -j"$(nproc)"
 install -Dm755 "$cache/box64-build/box64" "$rootfs/usr/local/bin/box64"
 strip "$rootfs/usr/local/bin/box64"
+# Wine's ntdll.so needs the x86-64 libgcc_s, which the ARM64 root filesystem cannot provide.
+for lib in libgcc_s.so.1 libstdc++.so.6 libunwind.so.8; do
+  install -Dm644 "$cache/box64/x64lib/$lib" "$rootfs/usr/lib/box64-x86_64-linux-gnu/$lib"
+done
 for rc in "$cache/box64/system/"box64.box64rc; do [ -f "$rc" ] && install -Dm644 "$rc" "$rootfs/etc/box64.box64rc"; done
 
 echo "== wine"
@@ -72,6 +76,7 @@ cat > "$pack/licenses/SOURCES.txt" <<EOF
 Wine $WINE_VERSION            https://gitlab.winehq.org/wine/wine/-/tree/wine-$WINE_VERSION
 Wine binary build      https://github.com/Kron4ek/Wine-Builds/releases/tag/$WINE_VERSION
 Box64 $BOX64_VERSION           https://github.com/ptitSeb/box64/tree/$BOX64_COMMIT
+x86-64 libgcc, libstdc++, libunwind  https://github.com/ptitSeb/box64/tree/$BOX64_COMMIT/x64lib (GCC: https://gcc.gnu.org, libunwind: https://github.com/libunwind/libunwind)
 PRoot $PROOT_VERSION   https://github.com/termux/proot (recipe: https://github.com/termux/termux-packages/tree/master/packages/proot)
 libtalloc              https://talloc.samba.org
 libandroid-shmem       https://github.com/termux/libandroid-shmem
