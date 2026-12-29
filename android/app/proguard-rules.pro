@@ -1,0 +1,5 @@
+-keepclasseswithmembernames class * { native <methods>; }
+-dontwarn org.apache.commons.compress.**
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.brotli.dec.**
+-dontwarn org.objectweb.asm.**

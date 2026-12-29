@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22)
+project(nova_graphics CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_library(nova_graphics SHARED vulkan_report.cpp)
+target_compile_options(nova_graphics PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+target_link_libraries(nova_graphics vulkan)
